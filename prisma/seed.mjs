@@ -51,7 +51,24 @@ async function main() {
       update: { role: 'ADMIN', active: true, passwordHash: await bcrypt.hash(password, 10) },
       create: { name: 'Administrator', email, role: 'ADMIN', passwordHash: await bcrypt.hash(password, 10) },
     });
-    console.log(`✔ Admin user created: ${email} / ${password}  (change it after first login!)`);
+    console.log(`✔ Admin user created: ${email}  (change the password after the first login!)`);
+  }
+  // Admin login from the hosting's environment settings (xCloud → Environment): with ADMIN_EMAIL and
+  // ADMIN_PASSWORD both set, that account is an active admin with this password on every start, so changing
+  // the two values there (and restarting) changes the admin login
+  const envEmail = String(process.env.ADMIN_EMAIL || '').toLowerCase().trim();
+  const envPass = String(process.env.ADMIN_PASSWORD || '');
+  if (envEmail && envPass.length >= 8) {
+    const cur = await prisma.user.findUnique({ where: { email: envEmail } });
+    if (!cur || cur.role !== 'ADMIN' || !cur.active || !(await bcrypt.compare(envPass, cur.passwordHash))) {
+      const passwordHash = await bcrypt.hash(envPass, 10);
+      await prisma.user.upsert({
+        where: { email: envEmail },
+        update: { role: 'ADMIN', active: true, passwordHash },
+        create: { name: 'Administrator', email: envEmail, role: 'ADMIN', passwordHash },
+      });
+      console.log(`✔ Admin login set from the environment settings: ${envEmail}`);
+    }
   }
 
   // 2) The Saudi visas offered in the client dashboard (Admin → Services). The website pages themselves are the
