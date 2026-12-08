@@ -104,6 +104,10 @@ jobs:
         run: bash scripts/ci/content-tests.sh
       - name: AI assistant and Auto Publisher posts (fake AI)
         run: bash scripts/ci/ai-tests.sh
+      - name: Visa workflow (requests, lodging, applicants, refunds, cancellation)
+        run: node scripts/ci/workflow-test.mjs http://localhost:3000
+        env:
+          WF_AUTHORITY: Authority
       - name: Visual page editor
         run: node scripts/ci/visual-test.mjs http://localhost:3000
       - name: Pages still identical after the admin tests
