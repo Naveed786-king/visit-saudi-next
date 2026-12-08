@@ -9,6 +9,9 @@ import { notifyAdmin, rowsTable } from '@/lib/mail';
 import { ensureToken, setStage, stepsFor } from '@/lib/portal/files';
 import { notifyClient, notifyTeam } from '@/lib/portal/notify';
 
+/** forms already saved in the last half hour (submission id -> file), so a retried send is not saved twice */
+const SENT = new Map<string, { id: string; refNo: string; at: number }>();
+
 export async function POST(req: Request) {
   if (!rateLimit('apply:' + clientIp(req), 5, 10 * 60_000)) return fail('Too many submissions. Please try again later.', 429);
   // the website's apply page sends JSON (with documents as data URLs); the client dashboard sends a form
@@ -52,9 +55,10 @@ export async function POST(req: Request) {
     }
   }
 
-  // a resent form (timeout, double click) opens the file already made instead of creating a second one
-  const same = await prisma.application.findFirst({ where: { userId: userId!, service, fullName, createdAt: { gt: new Date(Date.now() - 10 * 60_000) } }, orderBy: { createdAt: 'desc' } });
-  if (same) return ok({ ok: true, id: same.id, refNo: same.refNo, duplicate: true });
+  // the same form sent again (timeout, retry, double click) opens the file already made; a new application is always saved
+  const subId = g('submissionId').slice(0, 64);
+  const prev = subId ? SENT.get(subId) : undefined;
+  if (prev && Date.now() - prev.at < 30 * 60_000) return ok({ ok: true, id: prev.id, refNo: prev.refNo, duplicate: true });
 
   let refNo = makeRef();
   for (let i = 0; i < 3; i++) {
@@ -81,6 +85,10 @@ export async function POST(req: Request) {
       progress: 10,
     },
   });
+  if (subId) {
+    SENT.set(subId, { id: app.id, refNo, at: Date.now() });
+    if (SENT.size > 500) for (const [k, v] of SENT) if (Date.now() - v.at > 30 * 60_000) SENT.delete(k);
+  }
 
   const files = fd.getAll('files').filter((f): f is File => typeof f === 'object' && 'arrayBuffer' in f && (f as File).size > 0);
   for (const file of files.slice(0, 10)) {

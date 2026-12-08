@@ -129,7 +129,7 @@ export async function websiteApply(b: ApplyBody): Promise<{ status: number; body
   const userId = acc.user.id;
   // a resent form (timeout, double click, back button) returns the file already made instead of a second one
   const same = await prisma.application.findFirst({
-    where: { userId, service: visaLabel(String(b.visa).slice(0, 30)), passportNo: String(b.pass).toUpperCase().slice(0, 30), createdAt: { gt: new Date(Date.now() - 30 * 60_000) } },
+    where: { userId, service: visaLabel(String(b.visa).slice(0, 30)), passportNo: String(b.pass).toUpperCase().slice(0, 30), createdAt: { gt: new Date(Date.now() - 3 * 60_000) } },
     orderBy: { createdAt: 'desc' },
   });
   if (same) {

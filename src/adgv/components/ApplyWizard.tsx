@@ -88,6 +88,8 @@ export function ApplyWizard({ services, me = null, base = '/portal' }: { service
     setFiles((x) => ({ ...x, [key]: f }));
   }
 
+  // one id per filled form: a retried send is recognised, a new application is always a new file
+  const [subId] = useState(() => Math.random().toString(36).slice(2) + Date.now().toString(36));
   async function submit() {
     if (!svc) return;
     if (!d.consent) return setErr('Please confirm the details are correct and agree to be contacted.');
@@ -100,6 +102,7 @@ export function ApplyWizard({ services, me = null, base = '/portal' }: { service
     fd.set('notes', extraInfo);
     if (!me && pw) fd.set('password', pw);
     fd.set('consent', 'true');
+    fd.set('submissionId', subId);
     for (const f of [...Object.values(files).filter((x): x is File => !!x), ...extra]) fd.append('files', f);
     try {
       // The server can be busy for a moment (for example while it restarts): try again up to 3 times.

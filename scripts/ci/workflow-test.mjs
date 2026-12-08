@@ -223,6 +223,19 @@ await wf(D, { action: 'note', text: 'Your passport was returned by courier', cus
 html = await clientPage(D);
 expect('customer update shown, internal note hidden', html.includes('Your passport was returned by courier') && !html.includes('Internal only note xyz'), '');
 
+/* 8) client dashboard applications: every new application is saved; only a resent form is recognised */
+async function applyForm(sub) {
+  const fd = new FormData();
+  fd.set('service', 'Tourist visa'); fd.set('fullName', 'Apply Twice'); fd.set('phone', '+971500001234'); fd.set('email', 'apply.twice@example.com'); fd.set('consent', 'true');
+  if (sub) fd.set('submissionId', sub);
+  const headers = {}; if (jar.size) headers.cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
+  const r = await fetch(BASE + '/api/apply', { method: 'POST', body: fd, headers });
+  return r.json().catch(() => ({}));
+}
+const a1 = await applyForm('ci-one'), a1b = await applyForm('ci-one'), a2 = await applyForm('ci-two');
+expect('a resent form is saved once', a1.refNo && a1b.refNo === a1.refNo, JSON.stringify([a1, a1b]));
+expect('a second application for the same service is saved as a new file', a2.refNo && a2.refNo !== a1.refNo, JSON.stringify([a1, a2]));
+
 console.log(failed ? `${failed} check(s) failed` : 'all workflow checks passed');
 if (failed) {
   console.log('::error::' + failed + ' workflow check(s) failed');
