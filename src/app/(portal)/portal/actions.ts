@@ -11,6 +11,7 @@ import { escapeHtml, notifyAdmin, rowsTable, sendMail } from '@/lib/mail';
 import { savePrivateFile } from '@/lib/upload';
 import { currentStageId, money, quoteOf, quoteTotal, setStage, stepsFor } from '@/lib/portal/files';
 import { notifyClient, notifyTeam } from '@/lib/portal/notify';
+import { extrasOf, logEvent, STOP, type StopType } from '@/lib/portal/workflow';
 import { dict, PORTAL_LANGS } from '@/adgv/lib/portal-i18n';
 import { CLEARED_COOKIE, currentCustomer, LANG_COOKIE, portalBase, portalLang } from '@/adgv/lib/server/portal';
 
@@ -190,6 +191,15 @@ export async function clientUpload(_: State, f: FormData): Promise<State> {
     const ext = ((file as File).name.match(/\.[a-z0-9]{1,5}$/i)?.[0] || '').toLowerCase();
     const name = label ? `${label}${ext}` : (file as File).name;
     await prisma.document.create({ data: { applicationId: app.id, name, path: saved.path, mime: saved.mime, size: saved.size, uploadedBy: 'customer' } });
+    // an upload for a request of the team: the request waits for the team's check
+    const rid = s(f, 'request', 40);
+    if (rid) {
+      const r = await prisma.actionRequest.findFirst({ where: { id: rid, applicationId: app.id, state: 'open' } });
+      if (r) {
+        await prisma.actionRequest.update({ where: { id: r.id }, data: { state: 'received' } });
+        await logEvent(app.id, { kind: 'action', fromStatus: 'open', toStatus: 'received', reason: name, customerText: `${r.title}: your document was received and is being checked.`, actor: 'client', applicantId: r.applicantId });
+      }
+    }
     const proof = !!f.get('proof');
     await prisma.message.create({ data: { applicationId: app.id, senderId: app.userId, body: proof ? `🧾 Bank transfer slip uploaded: ${name}` : `📎 Uploaded: ${name}`, fromAdmin: false } });
     await prisma.application.update({ where: { id: app.id }, data: { seen: false } });
@@ -205,4 +215,48 @@ export async function clientUpload(_: State, f: FormData): Promise<State> {
 export async function clearUpdates() {
   (await cookies()).set(CLEARED_COOKIE, new Date().toISOString(), { path: '/', maxAge: YEAR, sameSite: 'lax' });
   revalidatePath('/portal', 'layout');
+}
+
+/** The client answers a confirmation request of the team. */
+export async function clientReply(_: State, f: FormData): Promise<State> {
+  try {
+    const app = await withApp(f);
+    const reply = s(f, 'reply', 2000);
+    if (!reply) return { error: (await t()).invalid };
+    const r = await prisma.actionRequest.findFirst({ where: { id: s(f, 'request', 40), applicationId: app.id, state: 'open' } });
+    if (!r) return { error: 'This request is already answered.' };
+    await prisma.actionRequest.update({ where: { id: r.id }, data: { reply, state: 'received' } });
+    await prisma.message.create({ data: { applicationId: app.id, senderId: app.userId, fromAdmin: false, body: `✔️ ${r.title}: ${reply}` } });
+    await prisma.application.update({ where: { id: app.id }, data: { seen: false } });
+    await logEvent(app.id, { kind: 'action', fromStatus: 'open', toStatus: 'received', reason: reply, customerText: `${r.title}: thank you, your answer was received.`, actor: 'client', applicantId: r.applicantId });
+    void notifyTeam('teamMessage', { name: app.fullName, ref: app.refNo, text: `${r.title}: ${reply.slice(0, 400)}` }, app.id, { email: false });
+    refresh(app.token!);
+    return { ok: (await t()).saved };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+/** The client asks to stop: cancellation before lodging, withdrawal after it, cancellation of an issued visa. */
+export async function requestStop(_: State, f: FormData): Promise<State> {
+  try {
+    const app = await withApp(f);
+    const ex = extrasOf(app);
+    if (ex.stop?.status === 'requested') return { ok: 'Your request is already with our team.' };
+    if (ex.closed) return { error: 'This file is already closed.' };
+    const steps = await stepsFor(app.service);
+    const cur = steps.findIndex((x) => x.id === currentStageId(app, steps));
+    const issued = steps.findIndex((x) => x.id === 'evisa-ready' || x.id === 'issued');
+    const type: StopType = issued >= 0 && cur >= issued ? 'visa-cancel' : app.submittedAt ? 'withdraw' : 'cancel';
+    const reason = s(f, 'reason', 1000);
+    const at = new Date().toISOString();
+    await prisma.application.update({ where: { id: app.id }, data: { extras: JSON.stringify({ ...ex, stop: { type, status: 'requested', reason, at, by: 'client' } }), seen: false } });
+    await logEvent(app.id, { kind: 'cancel', fromStatus: steps[cur]?.name, toStatus: STOP[type].requested, reason: reason || null, customerText: `${STOP[type].requested}. Our team will confirm the outcome.`, actor: 'client' });
+    await prisma.message.create({ data: { applicationId: app.id, senderId: app.userId, fromAdmin: false, body: `🛑 ${STOP[type].requested}${reason ? `: ${reason}` : ''}` } });
+    void notifyTeam('teamMessage', { name: app.fullName, ref: app.refNo, text: `${STOP[type].requested}${reason ? `: ${reason}` : ''}` }, app.id, { email: false });
+    refresh(app.token!);
+    return { ok: 'Request sent. Our team will confirm the outcome.' };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
 }

@@ -6,6 +6,7 @@ import { Send, Trash2, Save } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/Status';
 import FileAdmin, { ClientDetails, PortalAccess, NotifyLogCard } from './FileAdmin';
 import { VsFileCard } from './VsAdmin';
+import WorkflowAdmin from './WorkflowAdmin';
 import { SocialIcon } from '@/components/ui/Icon';
 import { Btn, Card, Spinner, api, toast } from './ui';
 import { cn, formatDateTime } from '@/lib/utils';
@@ -133,6 +134,7 @@ export default function ApplicationAdmin({ id, isAdmin }: { id: string; isAdmin:
       <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
         <div className="space-y-6 min-w-0">
           <FileAdmin app={app} reload={load} />
+          <WorkflowAdmin id={id} reload={load} />
 
 
         </div>

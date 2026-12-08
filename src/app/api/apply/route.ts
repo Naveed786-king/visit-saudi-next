@@ -52,6 +52,10 @@ export async function POST(req: Request) {
     }
   }
 
+  // a resent form (timeout, double click) opens the file already made instead of creating a second one
+  const same = await prisma.application.findFirst({ where: { userId: userId!, service, fullName, createdAt: { gt: new Date(Date.now() - 10 * 60_000) } }, orderBy: { createdAt: 'desc' } });
+  if (same) return ok({ ok: true, id: same.id, refNo: same.refNo, duplicate: true });
+
   let refNo = makeRef();
   for (let i = 0; i < 3; i++) {
     const clash = await prisma.application.findUnique({ where: { refNo } });

@@ -1,6 +1,7 @@
 // Automatic messages for every step of a client's file: one text per event, sent by email and WhatsApp.
 // Texts are edited in Admin → Client messages; WhatsApp templates and on/off switches in Admin → WhatsApp.
 import type { Application } from '@prisma/client';
+import { createHash } from 'crypto';
 import { prisma } from '@/lib/db';
 import { getSetting } from '@/lib/settings';
 import { escapeHtml, notifyEmails, sendMail } from '@/lib/mail';
@@ -9,6 +10,9 @@ import { fileLink, siteUrl } from './files';
 import { sendWhatsApp, teamNumbers } from './whatsapp';
 
 type Vars = Record<string, string | number | undefined>;
+
+/** Updates that are sent only once per content (status steps, decisions, workflow notices) */
+const ONCE = new Set<string>(['welcome', 'status', 'decision', 'confirmed', 'action', 'submitted', 'evisa', 'cancel', 'refund']);
 
 export const fillTpl = (tpl: string, vars: Vars) => String(tpl || '').replace(/\{(\w+)\}/g, (_, k) => (vars[k] === undefined || vars[k] === null ? '' : String(vars[k])));
 
@@ -77,6 +81,13 @@ export async function notifyClient(
     const tpl = cfg.events[event];
     const v: Vars = { name: app.fullName.split(' ')[0], ref: app.refNo, service: app.service, link: await fileLink(app), ...vars };
     const text = fillTpl(tpl?.body || '', v).replace(/\n{3,}/g, '\n\n').trim();
+    // the same update is sent once: a repeated save, a retried request or a double click does not message the client again
+    if (!opts.force && ONCE.has(event) && text) {
+      const key = createHash('sha1').update(`${event}|${text}`).digest('hex');
+      const seen = await prisma.notifyLog.findFirst({ where: { channel: 'sent-key', applicationId: app.id, text: key, createdAt: { gt: new Date(Date.now() - 6 * 3600_000) } }, select: { id: true } });
+      if (seen) return;
+      await prisma.notifyLog.create({ data: { channel: 'sent-key', to: '-', event, text: key, ok: true, applicationId: app.id } }).catch(() => null);
+    }
     const jobs: Promise<unknown>[] = [];
     if (tpl?.on !== false && app.email && text) {
       // the quote or receipt PDF also goes with the email as an attachment

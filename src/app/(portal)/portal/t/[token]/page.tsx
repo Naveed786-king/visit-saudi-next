@@ -18,6 +18,8 @@ import { ClientShell } from '@/adgv/components/dash/ClientShell';
 import { clientArea, currentCustomer, portalBase, T } from '@/adgv/lib/server/portal';
 import { acceptQuote, clientMessage, clientUpload } from '../../actions';
 import { Icon } from '@/adgv/components/Icon';
+import { workflowView } from '@/lib/portal/workflow';
+import { ActionRequests, Applicants, GroupedTimeline, History, PaymentRefunds, StatusSummary, StopRequest } from '@/adgv/components/dash/Workflow';
 
 export const metadata: Metadata = { title: 'My application' };
 export const dynamic = 'force-dynamic';
@@ -68,6 +70,12 @@ export default async function ClientFile({ params, searchParams }: { params: Pro
   const adv: { name: string; phone: string; title?: string } = a.advisor ?? (staff ? { name: staff.name, phone: staff.phone || '' } : { name: t.yourAdvisor, phone: SITE.whatsappDisplay });
   const advWa = waTo(adv.phone || SITE.whatsapp, `Hello ${adv.name.split(' ')[0]}, this is ${a.client.name} (${a.ref}). `);
   const f2 = (x: number) => x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const row = await prisma.application.findUnique({ where: { id: a.id }, select: { id: true, notice: true, extras: true, immigrationRef: true, submittedAt: true, linkedFromId: true } });
+  const wf = await workflowView(row!);
+  const tl = steps.map((x, i) => ({ id: x.id, name: t.stages[i] ?? x.name, group: x.group || '', state: stageState(i, a.stage, x.id, a.stageStatus), date: a.stageDates[String(i)], current: i === a.stage }));
+  const openReq = wf.actions.find((r) => r.state === 'open');
+  const nextAction = openReq ? <a href="#actions">{openReq.type === 'confirmation' ? 'Reply to' : 'Upload for'}: {openReq.title}</a> : due.length ? <a href="#payments">Pay now or upload your transfer receipt</a> : wf.notice?.tone === 'bad' || wf.extras.closed ? 'No action needed. Contact your advisor for options.' : a.nextStep || 'Wait for our next update.';
+  const issuedIdx = steps.findIndex((x) => x.id === 'issued' || x.id === 'evisa-ready');
   const fmtD = (d?: string) => (d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
 
   const content = (
@@ -107,6 +115,7 @@ export default async function ClientFile({ params, searchParams }: { params: Pro
             {dec.result !== 'approved' && <a className="btn btn-gold btn-sm" href={advWa} target="_blank" rel="noopener">Talk to your advisor</a>}
           </section>
         )}
+        <StatusSummary ref_={a.ref} name={a.client.name} status={t.stages[a.stage] ?? ''} lastUpdate={wf.history[0]?.at || a.updatedAt} next={nextAction} notice={wf.notice} wf={wf} />
         <div className="oh-actions">
           {a.quote.sentAt && <a className="btn btn-glass" href={`${fb}quote`}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14" /></svg> {t.downloadPdf}</a>}
           <a className="btn btn-ghost" href={signedIn ? `${base}/services/` : waLink(`Hello, I would like another service (${a.ref}).`)}><Icon name="plus" size={14} className="ei" /> {t.requestAnother}</a>
@@ -154,17 +163,12 @@ export default async function ClientFile({ params, searchParams }: { params: Pro
             {toPay > 0 && fromTeam.length === 0 && (
               <div className="lockbox"><Icon name="lock" size={14} className="ei" /> <span><b>{t.finalFiles}</b><br />{t.unlockAfterPay}</span></div>
             )}
+            <ActionRequests wf={wf} token={a.token} />
             <section className="panel reveal" id="status">
               <h2>{t.progress}</h2>
-              <ol className="timeline" style={{ marginTop: 14 }}>
-                {steps.map((x, i) => {
-                  const st = stageState(i, a.stage, x.id, a.stageStatus);
-                  return (
-                    <li key={x.id} className={`st-${st} ${st === 'done' ? 'done' : st === 'progress' ? 'now' : ''}`}><span className="dot">{st === 'done' ? '✓' : st === 'na' ? '–' : st === 'hold' || st === 'action' ? '!' : i + 1}</span><div><b>{t.stages[i] ?? x.name}</b>{(st === 'hold' || st === 'action' || st === 'progress' || st === 'na') && <span className={`pill st-pill ${st === 'progress' ? 'new' : 'due'}`}>{STATE_LABEL[st]}</span>}{st !== 'pending' && st !== 'na' && a.stageDates[String(i)] && <small>{day(a.stageDates[String(i)])}</small>}</div></li>
-                  );
-                })}
-              </ol>
+              <GroupedTimeline steps={tl} wf={wf} labels={{ done: STATE_LABEL.done, now: STATE_LABEL.progress }} />
             </section>
+            <Applicants wf={wf} steps={tl} fileBase={fb} />
 
             <section className="panel reveal" id="quote">
               <div className="panel-h"><h2>{t.yourQuote}</h2>{a.quote.acceptedAt && <span className="pill ok">{t.accepted} {day(a.quote.acceptedAt)}</span>}</div>
@@ -190,8 +194,9 @@ export default async function ClientFile({ params, searchParams }: { params: Pro
             </section>
 
             <section className="panel reveal" id="payments">
-              <h2>{t.payments}</h2>
-              {a.payments.length === 0 ? <p className="empty" style={{ marginTop: 12 }}>{t.noPayments}</p> : (
+              <h2>{lang.code === 'en' ? 'Payment & Refunds' : t.payments}</h2>
+              <PaymentRefunds wf={wf} pays={a.payments} />
+              {a.payments.length === 0 ? (!wf.refunds.length && <p className="empty" style={{ marginTop: 12 }}>{t.noPayments}</p>) : (
                 <div className="files" style={{ marginTop: 12 }}>
                   {due.map((p) => (
                     <div className="file" key={p.id}>
@@ -260,6 +265,7 @@ export default async function ClientFile({ params, searchParams }: { params: Pro
                 </div>
               )}
             </section>
+            <History wf={wf} />
           </div>
 
           <div className="stack">
@@ -275,6 +281,7 @@ export default async function ClientFile({ params, searchParams }: { params: Pro
               {signedIn && <a className="btn btn-line" href={`${base}/statement/`}><Icon name="doc" size={14} className="ei" /> {t.statement}</a>}
               <a className="btn btn-line" href={signedIn ? `${base}/services/` : waLink(`Hello, I would like another service (${a.ref}).`)}><Icon name="plus" size={14} className="ei" /> {t.requestAnother}</a>
             </section>
+            <StopRequest wf={wf} token={a.token} issued={issuedIdx >= 0 && a.stage >= issuedIdx} />
             <details className="panel reveal tnc"><summary><b><Icon name="doc" size={14} className="ei" /> {t.terms}</b></summary><p className="small">{t.termsText}</p>{pay.termsUrl && <a className="small" href={pay.termsUrl} target="_blank" rel="noopener">{t.terms} →</a>}</details>
             <section className="panel reveal" id="messages">
               <div className="panel-h"><h2><Icon name="inbox" size={14} className="ei" /> {t.communication}</h2><a className="btn btn-sm btn-wa" href={ask} target="_blank" rel="noopener">WhatsApp</a></div>

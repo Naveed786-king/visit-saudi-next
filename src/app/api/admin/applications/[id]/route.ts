@@ -25,7 +25,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   await ensureToken(app);
   const links = await tokenLinks(app);
   const q = quoteOf(app);
-  const log = await prisma.notifyLog.findMany({ where: { applicationId: id }, orderBy: { createdAt: 'desc' }, take: 30 });
+  const log = await prisma.notifyLog.findMany({ where: { applicationId: id, channel: { not: 'sent-key' } }, orderBy: { createdAt: 'desc' }, take: 30 });
   if (!app.seen) await prisma.application.update({ where: { id }, data: { seen: true } });
   await prisma.message.updateMany({ where: { applicationId: id, fromAdmin: false, read: false }, data: { read: true } });
   return ok({

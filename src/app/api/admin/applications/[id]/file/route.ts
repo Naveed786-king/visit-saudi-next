@@ -8,6 +8,7 @@ import { governmentLines } from '@/lib/portal/fill-quote';
 import { getSetting, saveSetting } from '@/lib/settings';
 import { notifyClient } from '@/lib/portal/notify';
 import { settle } from '@/lib/portal/payments';
+import { extrasOf, logEvent } from '@/lib/portal/workflow';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,7 +33,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       const steps = await stepsFor(a.service);
       const step = steps.find((x) => x.id === b.stageId);
       if (!step) return fail('Unknown step');
+      const was = steps.find((x) => x.id === currentStageId(a, steps));
+      const same = was?.id === step.id;
+      // completed only when every purchased step is done (an in-country status change still open keeps the file open)
+      const ex = extrasOf(a);
+      if (step.id === 'completed' && ex.statusChange && ['preparing', 'submitted'].includes(ex.statusChange.status)) return fail('The in-country status change is still open. Confirm it or record its outcome first.');
+      if (step.id === 'submitted' && !a.submittedAt) return fail('Use “Authority submission → Confirmed” so the lodging date and reference are recorded once.');
       await setStage(id, step.id);
+      if (!same) await logEvent(id, { kind: 'visa', fromStatus: was?.name, toStatus: step.name, reason: String(b.reason || '').slice(0, 500) || null, customerText: String(b.nextStep || '').trim() || step.next, actor: s.email });
       const next = String(b.nextStep ?? '').trim();
       await prisma.application.update({ where: { id }, data: { ...(next ? { nextStep: next.slice(0, 2000) } : {}), expected: String(b.expected ?? '').trim().slice(0, 80) || null } });
       if (b.saveDefault && next) {
@@ -41,6 +49,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         const list = steps.map((x) => (x.id === step.id ? { ...x, next: next.slice(0, 2000) } : x));
         await saveSetting('steps', g === 'Golden Visa' ? { ...all, golden: list } : { ...all, groups: { ...(all.groups || {}), [g]: list } });
       }
+      if (same) return ok(); // saving the same step again changes the texts only: no second message
       await note(`🔔 New step: ${step.name}.${next || step.next ? `\n${next || step.next}` : ''}`);
       if (b.notify !== false && step.notify !== false) void notifyClient(a, 'status', { status: step.name, next: next || step.next });
       // last step: Google review request once per file (Admin > WhatsApp > Google review request)
@@ -148,6 +157,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         history,
       };
       await prisma.application.update({ where: { id }, data: { decision: JSON.stringify(d), ...(result === 'rejected' ? { status: 'rejected' } : result === 'withdrawn' ? { status: 'cancelled' } : {}) } });
+      await logEvent(id, { kind: 'visa', fromStatus: old.result ? DECISION_LABEL[old.result] : null, toStatus: DECISION_LABEL[result], reason: d.reason || null, customerText: [`Decision: ${DECISION_LABEL[result]}.`, d.nextAction].filter(Boolean).join(' '), actor: s.email });
       await note(`🏛️ Authority decision: ${DECISION_LABEL[result]}.${d.reason ? `\n${d.reason}` : ''}${d.nextAction ? `\nNext step: ${d.nextAction}` : ''}`);
       if (result === 'approved' && b.advance !== false) {
         const steps = await stepsFor(a.service);

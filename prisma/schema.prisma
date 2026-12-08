@@ -186,6 +186,19 @@ model Application {
   /// JSON: contact, location (in|out), adults, kids, requests, archived, reviewAskedAt, privateNotes
   meta          String?
   language      String     @default("en")
+  /// immigration reference once lodging is confirmed, and when it was confirmed
+  immigrationRef String?
+  submittedAt   DateTime?
+  /// JSON: current exception notice { key, reason, who, nextUpdate, followUp, pausedAt, at }
+  notice        String?
+  /// JSON: optional services of the order: statusChange { status, at, reason }, cancel { type, status, reason, at }
+  extras        String?
+  /// earlier file this one continues (fresh submission after a rejection or withdrawal)
+  linkedFromId  String?
+  events        FileEvent[]
+  actions       ActionRequest[]
+  applicants    Applicant[]
+  refunds       Refund[]
 
   @@index([token])
 }
@@ -448,4 +461,93 @@ model VsEvent {
 
   @@index([day])
   @@index([t])
+}
+
+/// Status history and staff audit of a file: every status change of a file, an applicant, a payment, a refund or a
+/// service (status change, cancellation), with who made it, the old and new status and the reason.
+model FileEvent {
+  id            String      @id @default(cuid())
+  applicationId String
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  applicantId   String?
+  /// visa | notice | action | payment | refund | service | cancel | submission | note
+  kind          String
+  fromStatus    String?
+  toStatus      String?
+  reason        String?
+  /// what the customer reads for this event (empty: internal only)
+  customerText  String?
+  internal      Boolean     @default(false)
+  actor         String?
+  createdAt     DateTime    @default(now())
+
+  @@index([applicationId, createdAt])
+}
+
+/// A specific request to the customer: missing or replacement documents, or a question to confirm.
+model ActionRequest {
+  id            String      @id @default(cuid())
+  applicationId String
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  applicantId   String?
+  /// documents | replacement | confirmation
+  type          String
+  title         String
+  /// JSON: [{ name, reason }]
+  items         String?
+  /// brightlink | immigration
+  requester     String      @default("team")
+  deadline      String?
+  question      String?
+  reply         String?
+  /// open | resolved | cancelled
+  state         String      @default("open")
+  /// step the file returns to when the request is resolved
+  resumeStage   String?
+  createdAt     DateTime    @default(now())
+  resolvedAt    DateTime?
+
+  @@index([applicationId, state])
+}
+
+/// Each person in a family order, with their own visa status, decision and e-visa.
+model Applicant {
+  id            String      @id @default(cuid())
+  applicationId String
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  name          String
+  relation      String?
+  passportNo    String?
+  /// this applicant's visa status (a step id or an outcome)
+  status        String?
+  /// JSON: { result, reason, at, refNo, validTo }
+  decision      String?
+  eVisaDocId    String?
+  sort          Int         @default(0)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([applicationId])
+}
+
+/// Refunds of a file: kept apart from payments so they stay visible after the application closes.
+model Refund {
+  id            String      @id @default(cuid())
+  applicationId String
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  paymentId     String?
+  /// review | approved | processing | issued | partial | not_applicable | failed
+  status        String      @default("review")
+  original      Float       @default(0)
+  amount        Float       @default(0)
+  deductions    String?
+  method        String?
+  reference     String?
+  eta           String?
+  reason        String?
+  issuedAt      DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([applicationId])
 }

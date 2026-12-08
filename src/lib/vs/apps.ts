@@ -127,6 +127,18 @@ export async function websiteApply(b: ApplyBody): Promise<{ status: number; body
   const acc = await customerFor(name, email, phone, nat, password);
   if ('error' in acc) return { status: 400, body: { ok: false, error: 'This email belongs to a team account. Please use the client’s own email.', field: 'email', code: acc.error } };
   const userId = acc.user.id;
+  // a resent form (timeout, double click, back button) returns the file already made instead of a second one
+  const same = await prisma.application.findFirst({
+    where: { userId, service: visaLabel(String(b.visa).slice(0, 30)), passportNo: String(b.pass).toUpperCase().slice(0, 30), createdAt: { gt: new Date(Date.now() - 30 * 60_000) } },
+    orderBy: { createdAt: 'desc' },
+  });
+  if (same) {
+    let dashboard = '';
+    try {
+      dashboard = await fileLink(same);
+    } catch {}
+    return { status: 200, body: { ok: true, ref: same.refNo, dashboard, account: acc.account, duplicate: true } };
+  }
   const ref = await newRef();
   const now = new Date().toISOString();
   const vs: VsMeta = {

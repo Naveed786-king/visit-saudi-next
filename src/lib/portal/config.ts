@@ -74,7 +74,7 @@ export const defaultPayments: PaymentSettings = {
   payText: 'Pay securely online by card. You can also pay by bank transfer to our company account and upload the transfer slip.',
 };
 
-export type ClientEvent = 'welcome' | 'status' | 'quote' | 'confirmed' | 'payment' | 'paid' | 'message' | 'document' | 'decision';
+export type ClientEvent = 'welcome' | 'status' | 'quote' | 'confirmed' | 'payment' | 'paid' | 'message' | 'document' | 'decision' | 'action' | 'submitted' | 'evisa' | 'cancel' | 'refund';
 export type TeamEvent = 'teamApplication' | 'teamPayment' | 'teamMessage' | 'teamSlip';
 export type NotifyEvent = ClientEvent | TeamEvent;
 
@@ -115,6 +115,11 @@ export const NOTIFY_EVENTS: { key: NotifyEvent; label: string; to: 'client' | 't
   { key: 'message', label: 'New message from your advisor', to: 'client', vars: ['name', 'ref', 'text', 'link'] },
   { key: 'document', label: 'New document shared', to: 'client', vars: ['name', 'ref', 'document', 'link'] },
   { key: 'decision', label: 'Authority decision', to: 'client', vars: ['name', 'ref', 'status', 'reason', 'link'] },
+  { key: 'action', label: 'Action required (documents, replacement or confirmation)', to: 'client', vars: ['name', 'ref', 'title', 'items', 'deadline', 'link'] },
+  { key: 'submitted', label: 'Submitted to the authority (confirmed)', to: 'client', vars: ['name', 'ref', 'date', 'immigrationRef', 'link'] },
+  { key: 'evisa', label: 'E-visa ready for download', to: 'client', vars: ['name', 'ref', 'applicant', 'link'] },
+  { key: 'cancel', label: 'Cancellation / withdrawal update', to: 'client', vars: ['name', 'ref', 'status', 'reason', 'link'] },
+  { key: 'refund', label: 'Refund update', to: 'client', vars: ['name', 'ref', 'status', 'amount', 'link'] },
   { key: 'teamApplication', label: 'New application (to your team)', to: 'team', vars: ['name', 'phone', 'email', 'service', 'ref', 'link'] },
   { key: 'teamPayment', label: 'Payment received (to your team)', to: 'team', vars: ['name', 'ref', 'item', 'amount', 'link'] },
   { key: 'teamMessage', label: 'Client sent a message (to your team)', to: 'team', vars: ['name', 'ref', 'text', 'link'] },
@@ -151,6 +156,11 @@ export const defaultClientMail: { events: Record<NotifyEvent, MailTemplate>; sig
     message: { on: true, subject: 'New message about your application {ref}', body: 'Hello {name},\n\nYour advisor sent you a message:\n\n{text}\n\nReply here:\n{link}' },
     document: { on: true, subject: 'New document for your application {ref}', body: 'Hello {name},\n\nWe shared a new document with you.\n\nReference: {ref}\nDocument: {document}\n\nDownload it here:\n{link}' },
     decision: { on: true, subject: 'Decision on your application {ref}', body: 'Hello {name},\n\nThe authority has made a decision on your application.\n\nReference: {ref}\nDecision: {status}\n{reason}\n\nSee the details and next steps here:\n{link}' },
+    action: { on: true, subject: 'Action needed on your application {ref}: {title}', body: 'Hello {name},\n\nWe need something from you to continue your application.\n\nReference: {ref}\nRequest: {title}\n{items}\n{deadline}\n\nPlease sign in to your dashboard to upload or reply:\n{link}' },
+    submitted: { on: true, subject: 'Your application {ref} was submitted to the authority', body: 'Hello {name},\n\nYour visa application has been submitted to the authority and the submission is confirmed.\n\nReference: {ref}\nSubmitted on: {date}\n\nWe will update you as soon as there is news:\n{link}' },
+    evisa: { on: true, subject: 'Your e-visa is ready: {ref}', body: 'Hello {name},\n\nThe e-visa for {applicant} has been verified and is ready to download.\n\nReference: {ref}\n\nSign in to your dashboard to download it securely:\n{link}' },
+    cancel: { on: true, subject: 'Update on your request for {ref}: {status}', body: 'Hello {name},\n\nThere is an update on your cancellation or withdrawal request.\n\nReference: {ref}\nStatus: {status}\n{reason}\n\nSee the details in your dashboard:\n{link}' },
+    refund: { on: true, subject: 'Refund update for {ref}: {status}', body: 'Hello {name},\n\nThere is an update on your refund.\n\nReference: {ref}\nRefund status: {status}\n{amount}\n\nSee the details in your dashboard:\n{link}' },
     teamApplication: { on: true, subject: 'New application {ref}: {name}', body: 'New application received.\n\nName: {name}\nPhone: {phone}\nEmail: {email}\nService: {service}\nReference: {ref}\n\nOpen in admin:\n{link}' },
     teamPayment: { on: true, subject: 'Payment received: {ref} ({amount})', body: 'A client paid online.\n\nName: {name}\nReference: {ref}\nItem: {item}\nAmount: {amount}\n\nOpen in admin:\n{link}' },
     teamMessage: { on: true, subject: 'Client message: {ref}', body: '{name} wrote about {ref}:\n\n{text}\n\nReply in admin:\n{link}' },
@@ -217,9 +227,9 @@ export const GOLDEN_STEPS: StepDef[] = [
   { id: 'quote-ok', group: G1, name: 'Quote accepted', next: 'Thank you for accepting the quotation. We will now arrange payment and prepare your application.' },
   { id: 'pay-wait', group: G1, name: 'Waiting for payment', next: 'Your application is waiting for payment. Please use the payment button in your dashboard so we can continue.' },
   { id: 'paid', group: G1, name: 'Payment received', next: 'Your payment has been received. Our team will now complete your application and submit it to the authority.' },
-  { id: 'submitted', group: G2, name: 'Application submitted', next: 'Your application has been submitted to the immigration authority (ICP or GDRFA). We are following it and will update you as soon as there is news.' },
+  { id: 'submitted', group: G2, name: 'Application submitted', next: 'Your application has been submitted to the authority authority (ICP or GDRFA). We are following it and will update you as soon as there is news.' },
   { id: 'entry-permit', group: G2, name: 'Entry permit / pre-approval', next: 'Your entry permit or pre-approval has been issued. We will coordinate the next step: entry to the UAE or change of status.' },
-  { id: 'cos', group: G2, name: 'Change of status', next: 'Your immigration status is being changed for the residency application.' },
+  { id: 'cos', group: G2, name: 'Change of status', next: 'Your the authority status is being changed for the residency application.' },
   { id: 'medical', group: G2, name: 'Medical fitness test', next: 'The medical fitness test is the next step. We will book the appointment and send you the instructions.' },
   { id: 'insurance', group: G2, name: 'Health insurance', next: 'We are arranging the required health insurance for your residency.' },
   { id: 'eid-app', group: G2, name: 'Emirates ID application', next: 'Your Emirates ID application is being prepared and submitted.' },

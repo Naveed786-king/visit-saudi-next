@@ -76,7 +76,16 @@ export async function stepsFor(service: string): Promise<StepDef[]> {
   const g = stepGroupFor(service);
   const own = s.groups?.[g];
   const list = g === 'Golden Visa' ? s.golden : Array.isArray(own) && own.length ? own : s.other;
-  return Array.isArray(list) && list.length ? list : (await import('./config')).VS_STEPS;
+  const { VS_STEPS } = await import('./config');
+  return withPaymentConfirmed(Array.isArray(list) && list.length ? list : VS_STEPS, VS_STEPS);
+}
+
+/** Lists saved before "Payment Confirmed" existed get it after "Payment Pending" */
+export function withPaymentConfirmed(out: StepDef[], defaults: StepDef[]): StepDef[] {
+  const pi = out.findIndex((x) => x.id === 'awaiting-payment');
+  const def = defaults.find((x) => x.id === 'payment-confirmed');
+  if (pi < 0 || !def || out.some((x) => x.id === 'payment-confirmed')) return out;
+  return [...out.slice(0, pi + 1), def, ...out.slice(pi + 1)];
 }
 
 /** State of one step: a hand-set state wins; otherwise steps up to the current one are done and the next is in progress */
@@ -155,6 +164,9 @@ export async function byToken(token: string) {
   return prisma.application.findFirst({ where: { token }, include: { payments: { orderBy: { createdAt: 'asc' } } } });
 }
 
+/** Steps a file can pass by without them happening */
+const SKIPPABLE = new Set(['docs-required', 'awaiting-payment']);
+
 /** Moves a file to a step: dates, step text and progress are kept in step */
 export async function setStage(appId: string, stageId: string) {
   const a = await prisma.application.findUnique({ where: { id: appId } });
@@ -163,10 +175,15 @@ export async function setStage(appId: string, stageId: string) {
   const idx = steps.findIndex((s) => s.id === stageId);
   if (idx < 0) return null;
   const dates = stageDatesOf(a);
-  for (let i = 0; i <= idx; i++) dates[steps[i].id] = dates[steps[i].id] || new Date().toISOString();
+  const over = stageStatusOf(a);
+  // steps the file never needed (all documents came with the form, payment made at checkout) are not applicable,
+  // so the client sees only the milestones that happened
+  for (let i = 0; i < idx; i++) if (!dates[steps[i].id] && SKIPPABLE.has(steps[i].id) && !over[steps[i].id]) over[steps[i].id] = 'na';
+  for (let i = 0; i <= idx; i++) if (over[steps[i].id] !== 'na') dates[steps[i].id] = dates[steps[i].id] || new Date().toISOString();
+  if (over[stageId] === 'na') delete over[stageId];
   return prisma.application.update({
     where: { id: appId },
-    data: { stageId, stageDates: JSON.stringify(dates), nextStep: steps[idx].next, progress: progressFor(steps, stageId), status: statusFor(stageId) },
+    data: { stageId, stageDates: JSON.stringify(dates), stageStatus: JSON.stringify(over), nextStep: steps[idx].next, progress: progressFor(steps, stageId), status: statusFor(stageId) },
   });
 }
 

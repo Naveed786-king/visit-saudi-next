@@ -1071,3 +1071,42 @@ tr.bulk-on > td, li.bulk-on { background: #fff8e6; }
 .auth-ticks li { color: #f7f2e7; }
 .auth-ticks li::before { background: rgba(193, 154, 61, 0.16); color: var(--gold); border: 1px solid rgba(193, 154, 61, 0.35); }
 .phero .muted, .phero small { color: rgba(247, 242, 233, 0.65); }
+
+/* ---------- visa workflow: status summary, grouped timeline, requests, applicants, payment & refunds, history ---------- */
+.pill.bad { background: #fbeeee; color: var(--bad); }
+.wf-sum { margin-top: 16px; }
+.wf-sum-g { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 18px; margin: 0; }
+.wf-sum-g dt { font-size: 12px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.wf-sum-g dd { margin: 4px 0 0; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+.wf-next { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; margin-top: 14px; padding: 12px 14px; border-radius: 14px; background: #fffaf0; border: 1px solid var(--line); font-size: 14.5px; }
+.wf-next b { color: var(--gold-deep); }
+.wf-next a { color: var(--ink); font-weight: 700; }
+.wf-notice { margin-top: 12px; padding: 12px 16px; border-radius: 14px; border: 1px solid var(--line); border-inline-start: 4px solid var(--gold); background: #fff; font-size: 14px; }
+.wf-notice p { margin: 4px 0 0; }
+.wf-notice.t-action, .wf-notice.t-hold { border-inline-start-color: var(--warn); background: #fffaf0; }
+.wf-notice.t-bad { border-inline-start-color: var(--bad); background: #fdf5f5; }
+.wf-groups { display: grid; gap: 14px; margin-top: 12px; }
+.wf-group h3 { margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.wf-group .timeline li small { display: block; }
+.wf-act { padding: 14px 0; border-top: 1px solid var(--line); }
+.wf-act:first-of-type { border-top: 0; }
+.wf-act-h { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.wf-act .small { margin: 4px 0 0; }
+.wf-items { margin: 8px 0 4px; padding-inline-start: 18px; font-size: 14px; }
+.wf-items li { margin: 3px 0; }
+.wf-q { margin: 8px 0 0; padding: 10px 12px; border-radius: 12px; background: #fffaf0; font-size: 14px; }
+.wf-act .form { margin-top: 10px; }
+.wf-done ul { margin: 6px 0 0; padding-inline-start: 18px; }
+.wf-app .fn small { display: block; }
+.wf-pr { display: grid; gap: 12px; margin-top: 12px; }
+.wf-refund { padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: #fff; }
+.wf-hist { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.wf-hist li { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; font-size: 14px; }
+.wf-hist time { color: var(--muted); font-size: 12.5px; padding-top: 2px; }
+.wf-hist small { display: block; color: var(--ink-soft); overflow-wrap: anywhere; }
+.wf-stop summary { cursor: pointer; }
+.wf-stop .small { margin: 10px 0 0; }
+@media (max-width: 760px) {
+  .wf-sum-g { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wf-hist li { grid-template-columns: 1fr; gap: 2px; }
+}

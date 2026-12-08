@@ -239,8 +239,13 @@ export async function settle(paymentId: string, method: string, txn: string): Pr
     const open = await prisma.payment.count({ where: { applicationId: a.id, status: 'due' } });
     const steps = await stepsFor(a.service);
     const cur = steps.findIndex((s) => s.id === currentStageId(a, steps));
-    const paidIdx = steps.findIndex((s) => s.id === 'paid');
-    if (!open && paidIdx >= 0 && cur < paidIdx) await setStage(a.id, 'paid');
+    const paidId = steps.some((s) => s.id === 'payment-confirmed') ? 'payment-confirmed' : 'paid';
+    const paidIdx = steps.findIndex((s) => s.id === paidId);
+    if (!open && paidIdx >= 0 && cur < paidIdx) {
+      await setStage(a.id, paidId);
+      const { logEvent } = await import('./workflow');
+      await logEvent(a.id, { kind: 'payment', fromStatus: steps[cur]?.name, toStatus: steps[paidIdx].name, actor: 'system', customerText: 'Payment verified.' });
+    }
   }
   void afterPaid(a.id, p.id, confirmed).catch((e) => console.error('[pay] after-payment steps failed:', e));
   return true;
