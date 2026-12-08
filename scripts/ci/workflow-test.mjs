@@ -1,5 +1,6 @@
 // Visa workflow acceptance checks through the admin API and the client dashboard page.
 // Usage: node scripts/ci/workflow-test.mjs http://localhost:3000
+import http from 'http';
 const BASE = process.argv[2] || 'http://localhost:3000';
 const AUTH = process.env.WF_AUTHORITY || 'Immigration';
 let failed = 0;
@@ -38,21 +39,35 @@ async function newFile(name) {
   expect(`file created: ${name}`, r.status === 200 && r.data?.id, r.text);
   return r.data?.id;
 }
+// plain HTTP request that can carry another host name (fetch does not send its own Host header)
+function get(url, host) {
+  const u = new URL(url);
+  return new Promise((resolve, reject) => {
+    const req = http.request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search, headers: host ? { host, 'x-forwarded-host': host } : {} }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => (text += c));
+      res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location || '', text }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
 async function clientPage(id) {
   const a = await app(id);
   // the dashboard may live on its own address (app.<domain>): ask this server for it with that host name
   let url = `${BASE}/portal/t/${a.token}`;
   let host;
   for (let i = 0; i < 5; i++) {
-    const r = await fetch(url, { redirect: 'manual', headers: host ? { host } : {} });
-    const loc = r.headers.get('location');
+    const r = await get(url, host);
+    const loc = r.location;
     if (r.status >= 300 && r.status < 400 && loc) {
       const u = new URL(loc, url);
       if (u.origin !== new URL(BASE).origin) host = u.host;
       url = BASE + u.pathname + u.search;
       continue;
     }
-    return r.ok ? await r.text() : `HTTP ${r.status}`;
+    return r.status === 200 ? r.text : `HTTP ${r.status}`;
   }
   return 'too many redirects';
 }
