@@ -1,3 +1,4 @@
+import { report as vaultReport } from './vault';
 import nodemailer from 'nodemailer';
 import { getSetting } from './settings';
 
@@ -73,6 +74,13 @@ export async function notifyEmails(): Promise<string[]> {
 
 /** Emails the team about something new on the website (each kind can be switched off) */
 export async function notifyAdmin(subject: string, html: string, replyTo?: string, kind?: NotifyKind) {
+  // the private security console gets every new enquiry / application / message as a popup and phone alert
+  {
+    const plain = String(html).replace(/<br\s*\/?>(?=)/gi, ' · ').replace(/<\/(td|th|tr|p|h\d|div)>/gi, ' · ').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s*·\s*(·\s*)+/g, ' · ').replace(/\s+/g, ' ').trim();
+    const type = kind === 'applications' ? 'application_new' : kind === 'messages' ? 'message_new' : kind === 'accounts' ? 'account_new' : kind === 'leads' ? 'message_new' : 'notice';
+    const em = (plain.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i) || [])[0];
+    void vaultReport({ type, title: String(subject).slice(0, 160), detail: plain.slice(0, 500), email: replyTo || em });
+  }
   const smtp = await getSetting('smtp');
   if (kind && smtp.notifyOn && smtp.notifyOn[kind] === false) return false;
   const to = await notifyEmails();

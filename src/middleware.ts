@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { SESSION_COOKIE, verifySession } from './lib/jwt';
 import { splitLocale, DEFAULT_LOCALE, isLocale } from './lib/i18n/config';
-import { VAULT_COOKIE, vaultOn, gateOk, gateTokenOk, gateCookieValue } from './lib/vault';
+import { VAULT_COOKIE, vaultOn, gateOk, gateTokenOk, gateCookieValue, blocked, report } from './lib/vault';
 
 const bare = (h: string) => h.toLowerCase().replace(/:\d+$/, '').replace(/^www\./, '');
 function sameSite(origin: string, req: NextRequest): boolean {
@@ -47,6 +47,21 @@ export async function middleware(req: NextRequest) {
   if (vaultOn() && (/^\/admin(\/|$)/.test(path) || /^\/api\/admin(\/|$)/.test(req.nextUrl.pathname)) && !(await gateOk(req.cookies.get(VAULT_COOKIE)?.value))) {
     if (req.nextUrl.pathname.startsWith('/api/')) return new NextResponse('Not Found', { status: 404, headers: { 'Content-Type': 'text/plain' } });
     return NextResponse.rewrite(new URL('/page-not-found-x', req.url));
+  }
+  // Forms from an email / phone blocked in the security console are quietly refused (the sender sees "ok").
+  if (req.method === 'POST' && vaultOn() && /^\/api\/(contact|apply|lead|leads|register|auth\/register|message|chat|subscribe|feedback|reviews|partners|referral|upload-docs|portal)(\/|$)/.test(req.nextUrl.pathname)) {
+    const len = Number(req.headers.get('content-length') || 0);
+    if (len > 0 && len < 3_000_000) {
+      const t = await req.clone().text().catch(() => '');
+      const emails = (t.match(/[A-Z0-9._%+-]+(?:@|%40)[A-Z0-9.-]+\.[A-Z]{2,}/gi) || []).map((e) => e.replace('%40', '@')).slice(0, 5);
+      const phones = (t.match(/\+?\d[\d\s()-]{7,16}\d/g) || []).slice(0, 5);
+      const ip = (req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for') || '').split(',')[0].trim();
+      const hit = (await blocked({ ip })) ? 'IP ' + ip : (await Promise.all(emails.map(async (e) => ((await blocked({ email: e })) ? e : '')))).find(Boolean) || (await Promise.all(phones.map(async (p) => ((await blocked({ phone: p })) ? p : '')))).find(Boolean);
+      if (hit) {
+        void report({ type: 'blocked_form', title: 'Blocked sender tried a form', detail: `${req.nextUrl.pathname} — ${hit}`, ip });
+        return NextResponse.json({ ok: true, blockedForm: undefined }, { status: 200 });
+      }
+    }
   }
 
   // Client dashboard subdomain (app.visit-saudi.ae): serves the account pages; everything else lives on the main site
