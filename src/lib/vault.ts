@@ -85,3 +85,45 @@ export async function blocked(what: { ip?: string; email?: string; phone?: strin
   const p = (what.phone || '').replace(/\D/g, '').slice(-9);
   return (!!what.ip && list!.ips.includes(what.ip)) || (!!e && list!.emails.some((x) => x === e || (x.startsWith('@') && e.endsWith(x)))) || (p.length >= 7 && list!.phones.includes(p));
 }
+
+/** after the console link: a second one-time token that signs the owner straight in (no login page, no password) */
+export async function enterToken() {
+  const exp = Math.floor(Date.now() / 1000) + 60;
+  const nonce = crypto.getRandomValues(new Uint8Array(12)).reduce((s, b) => s + b.toString(16).padStart(2, '0'), '');
+  return `${exp}.${nonce}.${b64u(await sign(`enter.${exp}.${nonce}`))}`;
+}
+export async function enterTokenOk(t: string | null) {
+  if (!vaultOn() || !t) return false;
+  const [exp, nonce, sig] = t.split('.');
+  const now = Date.now() / 1000;
+  if (!nonce || !sig || !(Number(exp) > now) || Number(exp) > now + 120) return false;
+  if (!same(sig, b64u(await sign(`enter.${exp}.${nonce}`)))) return false;
+  if (used.has('e:' + nonce)) return false;
+  used.set('e:' + nonce, Number(exp));
+  return true;
+}
+
+/** a request sent by the console (signed with this website's secret, at most 5 minutes old) */
+export async function fromConsole(raw: string, ts: string | null, sig: string | null) {
+  if (!vaultOn() || !ts || !sig) return false;
+  if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false;
+  if (!same(sig, hex(await sign(`${ts}.${raw}`)))) return false;
+  if (used.has('r:' + sig)) return false;
+  used.set('r:' + sig, Number(ts) + 600);
+  return true;
+}
+
+/** new passwords travel to the console encrypted with this website's secret (unreadable on the way, also for Cloudflare) */
+export async function sealForConsole(data: unknown) {
+  const keyBytes = await crypto.subtle.digest('SHA-256', enc.encode('seal.' + SECRET()));
+  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify(data)));
+  return `${b64u(iv.buffer)}.${b64u(ct)}`;
+}
+/** a long random password nobody can guess (letters, digits, signs) */
+export function randomPassword(n = 22) {
+  const cs = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#%*-_+=';
+  const r = crypto.getRandomValues(new Uint32Array(n));
+  return [...r].map((x) => cs[x % cs.length]).join('');
+}

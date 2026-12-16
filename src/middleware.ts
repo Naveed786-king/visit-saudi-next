@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { SESSION_COOKIE, verifySession } from './lib/jwt';
 import { splitLocale, DEFAULT_LOCALE, isLocale } from './lib/i18n/config';
-import { VAULT_COOKIE, vaultOn, gateOk, gateTokenOk, gateCookieValue, blocked, report } from './lib/vault';
+import { VAULT_COOKIE, vaultOn, gateOk, gateTokenOk, gateCookieValue, blocked, report, enterToken } from './lib/vault';
 
 const bare = (h: string) => h.toLowerCase().replace(/:\d+$/, '').replace(/^www\./, '');
 function sameSite(origin: string, req: NextRequest): boolean {
@@ -39,7 +39,7 @@ export async function middleware(req: NextRequest) {
   // the admin does not exist (plain 404, same as any unknown page).
   if (req.nextUrl.pathname === '/api/vault-gate') {
     if (!(await gateTokenOk(req.nextUrl.searchParams.get('t')))) return new NextResponse('Not Found', { status: 404 });
-    const res = NextResponse.redirect(new URL('/admin', req.url), 303);
+    const res = new NextResponse(null, { status: 303, headers: { Location: '/api/vault-enter?t=' + encodeURIComponent(await enterToken()) } });
     res.cookies.set(VAULT_COOKIE, await gateCookieValue(), { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 12 * 3600 });
     res.headers.set('Cache-Control', 'no-store');
     return res;
