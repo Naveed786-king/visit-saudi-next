@@ -1,3 +1,6 @@
+import path from 'path';
+import os from 'os';
+import fs from 'fs';
 import createNextIntlPlugin from 'next-intl/plugin';
 
 // next-intl (https://next-intl.dev) handles languages, UI texts and formatting
@@ -8,8 +11,22 @@ const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 const vercelUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL;
 if (!process.env.NEXT_PUBLIC_SITE_URL && vercelUrl) process.env.NEXT_PUBLIC_SITE_URL = `https://${vercelUrl}`;
 
+
+// Link to the private security console: .vault-gate.json in the website user's home folder (never in git, kept across deploys).
+function vaultGate() {
+  for (const f of ['.vault-gate.json', path.join(os.homedir(), '.vault-gate.json')]) {
+    try {
+      const v = JSON.parse(fs.readFileSync(f, 'utf8'));
+      if (v.site && v.secret && v.url) return { VAULT_SITE_ID: String(v.site), VAULT_SECRET: String(v.secret), VAULT_URL: String(v.url) };
+    } catch {
+      /* not linked */
+    }
+  }
+  return {};
+}
+const VAULT = vaultGate();
 const nextConfig = {
-  env: process.env.NEXT_PUBLIC_SITE_URL ? { NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL } : {},
+  env: { ...(process.env.NEXT_PUBLIC_SITE_URL ? { NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL } : {}), ...VAULT },
   reactStrictMode: true,
   poweredByHeader: false,
   compress: true,

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { SESSION_COOKIE, verifySession } from './lib/jwt';
 import { splitLocale, DEFAULT_LOCALE, isLocale } from './lib/i18n/config';
+import { VAULT_COOKIE, vaultOn, gateOk, gateTokenOk, gateCookieValue } from './lib/vault';
 
 const bare = (h: string) => h.toLowerCase().replace(/:\d+$/, '').replace(/^www\./, '');
 function sameSite(origin: string, req: NextRequest): boolean {
@@ -33,6 +34,20 @@ export async function middleware(req: NextRequest) {
   const locale = split.locale === DEFAULT_LOCALE && req.headers.get('x-locale-rewrite') === '1' && isLocale(prev) ? prev : split.locale;
   const path = split.path;
   const pathname = path;
+
+  // Private admin: opened only from the security console (one-time link → 12-hour browser pass). For everyone else
+  // the admin does not exist (plain 404, same as any unknown page).
+  if (req.nextUrl.pathname === '/api/vault-gate') {
+    if (!(await gateTokenOk(req.nextUrl.searchParams.get('t')))) return new NextResponse('Not Found', { status: 404 });
+    const res = NextResponse.redirect(new URL('/admin', req.url), 303);
+    res.cookies.set(VAULT_COOKIE, await gateCookieValue(), { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 12 * 3600 });
+    res.headers.set('Cache-Control', 'no-store');
+    return res;
+  }
+  if (vaultOn() && (/^\/admin(\/|$)/.test(path) || /^\/api\/admin(\/|$)/.test(req.nextUrl.pathname)) && !(await gateOk(req.cookies.get(VAULT_COOKIE)?.value))) {
+    if (req.nextUrl.pathname.startsWith('/api/')) return new NextResponse('Not Found', { status: 404, headers: { 'Content-Type': 'text/plain' } });
+    return NextResponse.rewrite(new URL('/page-not-found-x', req.url));
+  }
 
   // Client dashboard subdomain (app.visit-saudi.ae): serves the account pages; everything else lives on the main site
   const reqHost = bare(String(req.headers.get('x-forwarded-host') || req.headers.get('host') || '').split(',')[0].trim());
