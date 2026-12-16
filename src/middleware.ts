@@ -39,7 +39,7 @@ export async function middleware(req: NextRequest) {
   // the admin does not exist (plain 404, same as any unknown page).
   if (req.nextUrl.pathname === '/api/vault-gate') {
     if (!(await gateTokenOk(req.nextUrl.searchParams.get('t')))) return new NextResponse('Not Found', { status: 404 });
-    const res = new NextResponse(null, { status: 303, headers: { Location: '/api/vault-enter?t=' + encodeURIComponent(await enterToken()) } });
+    const res = NextResponse.redirect(new URL('/api/vault-enter?t=' + encodeURIComponent(await enterToken()), req.url), 303);
     res.cookies.set(VAULT_COOKIE, await gateCookieValue(), { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 12 * 3600 });
     res.headers.set('Cache-Control', 'no-store');
     return res;
