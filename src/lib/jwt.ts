@@ -6,6 +6,7 @@ export type SessionPayload = {
   role: 'ADMIN' | 'EDITOR' | 'CUSTOMER';
   name: string;
   email: string;
+  pv?: string; // password version: a changed password ends the login
 };
 
 export const SESSION_COOKIE = 'rgv_session';

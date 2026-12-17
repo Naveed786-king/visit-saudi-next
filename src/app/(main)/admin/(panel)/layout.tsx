@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { getCurrentUser, isStaff } from '@/lib/auth';
 import { getSetting } from '@/lib/settings';
 import AdminShell from '@/components/admin/AdminShell';
+import VaultWatch from '@/components/admin/VaultWatch';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,6 +12,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
   const site = await getSetting('site');
   return (
     <AdminShell user={{ name: user.name, email: user.email, role: user.role }} siteName={site.name}>
+      <VaultWatch />
       {children}
     </AdminShell>
   );
