@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import bcrypt from 'bcryptjs';
 import { createHash } from 'crypto';
 import { prisma } from './db';
+import { isConsoleStaff } from './staff-scope';
 import { SESSION_COOKIE, signSession, verifySession, sessionCookieOptions, SessionPayload } from './jwt';
 
 /** a short fingerprint of the password: when the password changes, staff logins made before it stop working */
@@ -76,4 +77,12 @@ export async function requireAdmin() {
   const s = await getVerifiedSession();
   if (!s || s.role !== 'ADMIN') return null;
   return s;
+}
+
+/** the owner, or console staff when the screen is one they may use (blog, prices) */
+export async function requireAdminOrStaff(staffMayUse: boolean) {
+  const s = await getVerifiedSession();
+  if (!s) return null;
+  if (s.role === 'ADMIN') return s;
+  return staffMayUse && s.role === 'EDITOR' && isConsoleStaff(s.email) ? s : null;
 }

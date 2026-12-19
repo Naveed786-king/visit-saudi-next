@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db';
 import { ok, fail, refreshSite } from '@/lib/api';
 import { requireStaff, hashPassword } from '@/lib/auth';
+import { isConsoleStaff } from '@/lib/staff-scope';
 import { RESOURCES, cleanData } from '@/lib/resources';
 import { slugify } from '@/lib/utils';
 
@@ -24,7 +25,9 @@ export async function GET(req: Request, { params }: Ctx) {
   const { resource } = await params;
   const cfg = RESOURCES[resource];
   if (!cfg) return fail('Unknown resource', 404);
-  if (cfg.adminOnly && s.role !== 'ADMIN') return fail('Admins only', 403);
+  // console staff may read the customers list (customers only, never admins); they cannot change it
+  const staffCustomers = resource === 'users' && s.role !== 'ADMIN' && isConsoleStaff(s.email);
+  if (cfg.adminOnly && s.role !== 'ADMIN' && !staffCustomers) return fail('Admins only', 403);
   const u = new URL(req.url);
   const q = (u.searchParams.get('q') || '').trim();
   const page = Math.max(1, Number(u.searchParams.get('page')) || 1);
@@ -35,6 +38,7 @@ export async function GET(req: Request, { params }: Ctx) {
     const v = u.searchParams.get(f);
     if (v) where[f] = v;
   }
+  if (staffCustomers) where.role = 'CUSTOMER';
   const delegate = (prisma as any)[cfg.model];
   const [items, total] = await Promise.all([
     delegate.findMany({ where, orderBy: cfg.orderBy, skip: (page - 1) * take, take, ...(cfg.select ? { select: cfg.select } : {}) }),

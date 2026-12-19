@@ -40,6 +40,7 @@ import {
 } from 'lucide-react';
 import { Toaster, toast } from './ui';
 import { cn, formatDateTime } from '@/lib/utils';
+import { isConsoleStaff, STAFF_PAGES } from '@/lib/staff-scope';
 
 type Counts = { newLeads: number; newApps: number; unreadMsgs: number; latestLeads: any[]; latestApps: any[]; latestMsgs: any[] };
 
@@ -177,7 +178,8 @@ export default function AdminShell({ user, siteName, children }: { user: { name:
       </div>
       <nav className="thin-scroll flex-1 overflow-y-auto px-3 pb-6">
         {NAV.map((g) => {
-          const items = g.items.filter((i: any) => !i.adminOnly || user.role === 'ADMIN');
+          // console staff see only their screens; other editors everything that is not for the owner only
+          const items = g.items.filter((i: any) => (isConsoleStaff(user.email) ? STAFF_PAGES.includes(i.href) : !i.adminOnly || user.role === 'ADMIN'));
           if (!items.length) return null;
           return (
             <div key={g.group} className="mt-4">
@@ -201,7 +203,7 @@ export default function AdminShell({ user, siteName, children }: { user: { name:
           <span className="grid h-9 w-9 place-items-center rounded-full bg-white/10 text-sm font-bold">{user.name.charAt(0)}</span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-bold">{user.name}</p>
-            <p className="truncate text-[0.7rem] text-white/50">{user.role === 'ADMIN' ? 'Administrator' : 'Editor'}</p>
+            <p className="truncate text-[0.7rem] text-white/50">{user.role === 'ADMIN' ? 'Administrator' : isConsoleStaff(user.email) ? 'Staff' : 'Editor'}</p>
           </div>
           <button onClick={logout} className="rounded-lg p-2 text-white/50 hover:bg-white/10 hover:text-white" title="Logout">
             <LogOut className="h-4 w-4" />

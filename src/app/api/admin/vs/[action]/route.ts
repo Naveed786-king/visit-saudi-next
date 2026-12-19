@@ -1,7 +1,7 @@
 // Admin API for the visit-saudi.ae website: texts, guides, news, reviews, prices & payment, page styling, stats.
 import fs from 'fs';
 import path from 'path';
-import { requireAdmin, requireStaff } from '@/lib/auth';
+import { requireAdminOrStaff, requireStaff } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { json, readJson } from '@/lib/vs/http';
 import { getVs, saveVs, STYLE_VARS, DEFAULT_PRICES, type VsBlogPost, type VsReview } from '@/lib/vs/store';
@@ -63,7 +63,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ action: string 
     const a = ref ? await prisma.application.findUnique({ where: { refNo: ref }, select: { id: true, refNo: true, fullName: true } }) : null;
     return a ? json(200, { ok: true, ...a }) : json(404, { ok: false });
   }
-  if (!(await requireAdmin())) return json(401, { error: 'Unauthorized' });
+  // prices: console staff may use it too
+  if (!(await requireAdminOrStaff(action === 'site'))) return json(401, { error: 'Unauthorized' });
   switch (action) {
     case 'site': {
       const s = await getVs('vs.site');
@@ -124,9 +125,12 @@ export async function GET(req: Request, ctx: { params: Promise<{ action: string 
 }
 
 export async function POST(req: Request, ctx: { params: Promise<{ action: string }> }) {
-  if (!(await requireAdmin())) return json(401, { error: 'Unauthorized' });
   const { action } = await ctx.params;
+  const who = await requireAdminOrStaff(action === 'site');
+  if (!who) return json(401, { error: 'Unauthorized' });
   const b = await readJson(req);
+  // console staff change prices only (never contact details or online payments)
+  if (who.role !== 'ADMIN') { delete b.whatsapp; delete b.email; delete b.notifyEmail; delete b.payments; }
   switch (action) {
     case 'site': {
       const s = await getVs('vs.site');

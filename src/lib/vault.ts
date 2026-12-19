@@ -86,6 +86,25 @@ export async function blocked(what: { ip?: string; email?: string; phone?: strin
   return (!!what.ip && list!.ips.includes(what.ip)) || (!!e && list!.emails.some((x) => x === e || (x.startsWith('@') && e.endsWith(x)))) || (p.length >= 7 && list!.phones.includes(p));
 }
 
+/** staff opened from the console: the link carries who it is (s) and a signature over the one-time token (ss) */
+export async function staffSig(kind: string, t: string, s: string) {
+  return b64u(await sign(`${kind}.${t}.${s}`));
+}
+export async function staffSigOk(kind: string, t: string | null, s: string | null, ss: string | null) {
+  if (!vaultOn() || !t || !s || !ss || s.length > 400) return false;
+  return same(ss, await staffSig(kind, t, s));
+}
+/** the staff member in a signed link: { i: id, n: name } */
+export function staffFrom(s: string): { id: string; name: string } | null {
+  try {
+    const j = JSON.parse(atob(s.replace(/-/g, '+').replace(/_/g, '/')));
+    const id = String(j.i || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
+    return id ? { id, name: String(j.n || 'Staff').slice(0, 60) } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** after the console link: a second one-time token that signs the owner straight in (no login page, no password) */
 export async function enterToken() {
   const exp = Math.floor(Date.now() / 1000) + 60;

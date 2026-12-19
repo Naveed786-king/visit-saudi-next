@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db';
 import { ok, fail } from '@/lib/api';
 import { requireStaff, checkPassword, hashPassword, startSession } from '@/lib/auth';
+import { isConsoleStaff } from '@/lib/staff-scope';
 
 export async function PUT(req: Request) {
   const s = await requireStaff();
@@ -9,6 +10,8 @@ export async function PUT(req: Request) {
   const user = await prisma.user.findUnique({ where: { id: s.sub } });
   if (!user) return fail('Not found', 404);
   const data: any = {};
+  // console staff sign in only from the security console: their name can change, never the sign-in address or a password
+  if (isConsoleStaff(user.email) && ((b.email && String(b.email).toLowerCase().trim() !== user.email) || b.password)) return fail('Staff sign in from the security console; only the name can be changed here.', 403);
   if (b.name) data.name = String(b.name);
   if (b.email) data.email = String(b.email).toLowerCase().trim();
   if (b.password) {

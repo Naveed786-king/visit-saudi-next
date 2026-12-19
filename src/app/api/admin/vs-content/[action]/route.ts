@@ -2,7 +2,8 @@
 // and translation of everything into the 18 other languages.
 import fs from 'fs';
 import path from 'path';
-import { requireAdmin } from '@/lib/auth';
+import { requireAdminOrStaff } from '@/lib/auth';
+import { STAFF_POST_ACTIONS } from '@/lib/staff-scope';
 import { prisma } from '@/lib/db';
 import { json, readJson } from '@/lib/vs/http';
 import { getVs, saveVs, type VsPage, type VsPost, type VsTr } from '@/lib/vs/store';
@@ -88,8 +89,8 @@ async function migrateOldNews() {
 }
 
 export async function GET(req: Request, ctx: { params: Promise<{ action: string }> }) {
-  if (!(await requireAdmin())) return json(401, { error: 'Unauthorized' });
   const { action } = await ctx.params;
+  if (!(await requireAdminOrStaff(STAFF_POST_ACTIONS.has(action)))) return json(401, { error: 'Unauthorized' });
   const url = new URL(req.url);
   switch (action) {
     case 'engine': {
@@ -258,9 +259,12 @@ function cleanTr(tr: any): Record<string, VsTr> {
 }
 
 export async function POST(req: Request, ctx: { params: Promise<{ action: string }> }) {
-  if (!(await requireAdmin())) return json(401, { error: 'Unauthorized' });
   const { action } = await ctx.params;
+  const who = await requireAdminOrStaff(STAFF_POST_ACTIONS.has(action));
+  if (!who) return json(401, { error: 'Unauthorized' });
   const b = await readJson(req);
+  // console staff translate blog posts only (never the website's pages)
+  if (who.role !== 'ADMIN' && action === 'translate' && b.kind !== 'post' && b.kind !== 'guide' && b.kind !== 'fields') return json(403, { ok: false, error: 'Not allowed' });
   switch (action) {
     /* ---------- pages made in the admin ---------- */
     case 'page': {

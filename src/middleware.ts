@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { SESSION_COOKIE, verifySession } from './lib/jwt';
 import { splitLocale, DEFAULT_LOCALE, isLocale } from './lib/i18n/config';
-import { VAULT_COOKIE, vaultOn, gateOk, gateTokenOk, gateCookieValue, blocked, report, enterToken } from './lib/vault';
+import { VAULT_COOKIE, vaultOn, gateOk, gateTokenOk, gateCookieValue, blocked, report, enterToken, staffSig, staffSigOk } from './lib/vault';
+import { isConsoleStaff, staffPageOk, staffApiOk } from './lib/staff-scope';
 
 const bare = (h: string) => h.toLowerCase().replace(/:\d+$/, '').replace(/^www\./, '');
 function sameSite(origin: string, req: NextRequest): boolean {
@@ -38,8 +39,13 @@ export async function middleware(req: NextRequest) {
   // Private admin: opened only from the security console (one-time link → 12-hour browser pass). For everyone else
   // the admin does not exist (plain 404, same as any unknown page).
   if (req.nextUrl.pathname === '/api/vault-gate') {
-    if (!(await gateTokenOk(req.nextUrl.searchParams.get('t')))) return new NextResponse('Not Found', { status: 404 });
-    const res = NextResponse.redirect(new URL('/api/vault-enter?t=' + encodeURIComponent(await enterToken()), req.url), 303);
+    const q = req.nextUrl.searchParams;
+    const gt = q.get('t'), st = q.get('s');
+    if (!(await gateTokenOk(gt))) return new NextResponse('Not Found', { status: 404 });
+    // a staff member from the console: signed in as limited staff, never as the owner
+    if (st && !(await staffSigOk('staff', gt, st, q.get('ss')))) return new NextResponse('Not Found', { status: 404 });
+    const et = await enterToken();
+    const res = NextResponse.redirect(new URL('/api/vault-enter?t=' + encodeURIComponent(et) + (st ? '&s=' + st + '&ss=' + (await staffSig('enter-staff', et, st)) : ''), req.url), 303);
     res.cookies.set(VAULT_COOKIE, await gateCookieValue(), { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 12 * 3600 });
     res.headers.set('Cache-Control', 'no-store');
     return res;
@@ -47,6 +53,15 @@ export async function middleware(req: NextRequest) {
   if (vaultOn() && (/^\/admin(\/|$)/.test(path) || /^\/api\/admin(\/|$)/.test(req.nextUrl.pathname)) && !(await gateOk(req.cookies.get(VAULT_COOKIE)?.value))) {
     if (req.nextUrl.pathname.startsWith('/api/')) return new NextResponse('Not Found', { status: 404, headers: { 'Content-Type': 'text/plain' } });
     return NextResponse.rewrite(new URL('/page-not-found-x', req.url));
+  }
+  // console staff: only their screens (dashboard, applications, enquiries, customers, referral partners, blog, prices, own account)
+  if (/^\/admin(\/|$)/.test(path) || /^\/api\/admin(\/|$)/.test(req.nextUrl.pathname)) {
+    const who = await verifySession(req.cookies.get(SESSION_COOKIE)?.value);
+    if (who && isConsoleStaff(who.email)) {
+      if (req.nextUrl.pathname.startsWith('/api/')) {
+        if (!staffApiOk(req.nextUrl.pathname, req.method)) return NextResponse.json({ ok: false, error: 'Not allowed for staff' }, { status: 403 });
+      } else if (!staffPageOk(path)) return NextResponse.redirect(new URL('/admin', req.url), 303);
+    }
   }
   // Forms from an email / phone blocked in the security console are quietly refused (the sender sees "ok").
   if (req.method === 'POST' && vaultOn() && /^\/api\/(contact|apply|lead|leads|register|auth\/register|message|chat|subscribe|feedback|reviews|partners|referral|upload-docs|portal)(\/|$)/.test(req.nextUrl.pathname)) {
